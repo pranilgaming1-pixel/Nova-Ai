@@ -1,3 +1,11 @@
+import sys
+from pathlib import Path
+
+# Ensure the repository root is importable when pytest is launched via its console script.
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from fastapi.testclient import TestClient
 import backend.app as nova
 
