@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#07152f"><title>NOVA AI</title>
+<style>
+:root{color-scheme:dark;font-family:Inter,system-ui,sans-serif;background:#061126;color:#eaf3ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#174b91 0,#0a1d3b 38%,#061126 75%)}
+.shell{max-width:900px;margin:auto;padding:24px;min-height:100vh;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:14px;padding:12px 0 24px}.orb{width:46px;height:46px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#b9f2ff,#329aff 35%,#0750a5 72%);box-shadow:0 0 28px #168cff99}
+h1{font-size:22px;letter-spacing:.16em;margin:0}small{color:#91b9e8}.settings{margin-left:auto;display:flex;gap:8px}
+input,textarea,button{font:inherit;color:inherit}input{background:#0a1d39;border:1px solid #23466e;border-radius:12px;padding:10px;min-width:0}
+#endpoint{width:220px}.panel{background:#0b1d38bb;border:1px solid #73baff30;backdrop-filter:blur(18px);border-radius:20px;padding:18px}
+#chat{flex:1;min-height:50vh;display:flex;flex-direction:column;gap:14px;margin-bottom:16px}
+.msg{padding:13px 16px;border-radius:16px;max-width:85%;line-height:1.55;white-space:pre-wrap}.user{align-self:flex-end;background:#145aa0}.assistant{align-self:flex-start;background:#122b4c;border:1px solid #315982}
+.composer{display:flex;gap:10px}.composer textarea{flex:1;resize:vertical;min-height:54px;max-height:180px;background:#081a34;border:1px solid #2a4c72;border-radius:14px;padding:14px}
+button{border:1px solid #3b82c4;background:#0e579b;border-radius:13px;padding:11px 15px;cursor:pointer}button.secondary{background:#102844;border-color:#34506e}button:disabled{opacity:.5}
+footer{padding:12px 4px;color:#8faecc;font-size:12px}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.memory{font-size:13px;color:#c4dcf5}
+@media(max-width:620px){.shell{padding:14px}.settings{width:100%;margin:0}header{flex-wrap:wrap}#endpoint{width:100%}.msg{max-width:96%}}
+</style></head>
+<body><main class="shell">
+<header><div class="orb"></div><div><h1>NOVA</h1><small>Personal AI · local model</small></div>
+<div class="settings"><input id="endpoint" aria-label="API endpoint" value="http://127.0.0.1:8000"><button class="secondary" id="connect">Connect</button></div></header>
+<section class="panel" id="status">Connecting to NOVA backend…</section>
+<section id="chat" aria-live="polite"><div class="msg assistant">Hello. I’m NOVA. Connect to your local backend and ask me anything.</div></section>
+<section class="panel">
+<div class="composer"><textarea id="prompt" placeholder="Message NOVA…" rows="2"></textarea><button id="send">Send</button><button class="secondary" id="mic" title="Voice input">🎙</button></div>
+<div class="row"><button class="secondary" id="speak">Voice: on</button><button class="secondary" id="save">Save as memory</button><button class="secondary" id="clear">Clear chat</button></div>
+<div id="memory" class="memory"></div></section>
+<footer>Local-first prototype. Your messages are stored in the backend SQLite database. Do not expose an unauthenticated backend to the public internet.</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);let conversationId=crypto.randomUUID(),voiceOn=true,lastReply="";
+const api=()=>$('endpoint').value.replace(/\/$/,'');
+function add(role,text){const el=document.createElement('div');el.className='msg '+role;el.textContent=text;$('chat').appendChild(el);$('chat').scrollTop=$('chat').scrollHeight}
+async function connect(){try{const r=await fetch(api()+'/health');const d=await r.json();$('status').textContent='Backend: '+d.api+' · Ollama: '+d.ollama+' · Model: '+d.model;loadMemories()}catch(e){$('status').textContent='Cannot reach backend. Start the API and check the endpoint.'}}
+async function send(){const message=$('prompt').value.trim();if(!message)return;$('prompt').value='';add('user',message);$('send').disabled=true;try{const r=await fetch(api()+'/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,conversation_id:conversationId})});const d=await r.json();if(!r.ok)throw Error(d.detail||'Request failed');conversationId=d.conversation_id;lastReply=d.response;add('assistant',lastReply);if(voiceOn&&'speechSynthesis'in window){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(lastReply))}}catch(e){add('assistant','Connection error: '+e.message)}finally{$('send').disabled=false}}
+async function loadMemories(){try{const r=await fetch(api()+'/memory');const d=await r.json();$('memory').textContent='Saved memories: '+d.memories.length+' (use Save as memory to store the latest reply)'}catch{}}
+$('send').onclick=send;$('prompt').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send()}};$('connect').onclick=connect;
+$('speak').onclick=()=>{voiceOn=!voiceOn;$('speak').textContent='Voice: '+(voiceOn?'on':'off');if(!voiceOn&&'speechSynthesis'in window)speechSynthesis.cancel()};
+$('mic').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){add('assistant','Voice input is not supported in this browser.');return}const rec=new SR();rec.lang='en-US';rec.onresult=e=>{$('prompt').value=e.results[0][0].transcript};rec.start()};
+$('save').onclick=async()=>{const content=prompt('What should NOVA remember?');if(!content)return;try{const r=await fetch(api()+'/memory',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({content})});const d=await r.json();if(!r.ok)throw Error(d.detail);$('memory').textContent='Memory saved: '+content;loadMemories()}catch(e){alert(e.message)}};
+$('clear').onclick=async()=>{await fetch(api()+'/history/'+conversationId,{method:'DELETE'});conversationId=crypto.randomUUID();$('chat').innerHTML='';add('assistant','New conversation started.')};
+connect();
+</script></body></html>
